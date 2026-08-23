@@ -27,4 +27,11 @@ class CommandFactoryTest extends TestCase {
 		$this->assertInstanceOf( IndexCommand::class, $second );
 		$this->assertNotSame( $first, $second );
 	}
+
+
+	public function testInvokesDistinctObjectCommands(): void {
+		$factory = new CommandFactory( new \Symfony\Component\Console\Command\Command( 'test' ) );
+
+		$this->assertNotSame( $factory(), $factory() );
+	}
 }

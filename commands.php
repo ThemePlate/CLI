@@ -18,9 +18,20 @@ if ( false === $files ) {
 foreach ( $files as $file ) {
 	$class = __NAMESPACE__ . '\\' . basename( $file, '.php' );
 
-	if ( ! is_subclass_of( $class, Command::class ) || ! ( new \ReflectionClass( $class ) )->isInstantiable() ) {
+	if ( ! class_exists( $class ) || ! is_subclass_of( $class, Command::class ) ) {
 		continue;
 	}
 
-	CommandRegistry::add( $class );
+	$reflection  = new \ReflectionClass( $class );
+	$constructor = $reflection->getConstructor();
+
+	if ( ! $reflection->isInstantiable() || ( null !== $constructor && 0 < $constructor->getNumberOfRequiredParameters() ) ) {
+		continue;
+	}
+
+	try {
+		CommandRegistry::add( $class );
+	} catch ( \InvalidArgumentException $error ) {
+		continue;
+	}
 }

@@ -25,7 +25,7 @@ class CommandFactory {
 	public function __invoke(): Command {
 
 		if ( $this->command instanceof Command ) {
-			return $this->command;
+			return clone $this->command;
 		}
 
 		$class = $this->command;
