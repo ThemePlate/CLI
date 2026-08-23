@@ -25,6 +25,13 @@ class IndexCommand extends Command {
 	// phpcs:enable WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase
 
 
+	public static function getDefaultName(): ?string {
+
+		return self::$defaultName; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+
+	}
+
+
 	protected function configure(): void {
 
 		// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
@@ -47,6 +54,8 @@ class IndexCommand extends Command {
 		$destination = realpath( $path );
 
 		if ( false === $destination || ! is_dir( $destination ) ) {
+			$output->writeln( 'Invalid path: ' . $path );
+
 			return Command::FAILURE;
 		}
 
@@ -55,8 +64,12 @@ class IndexCommand extends Command {
 		$maybe_add = function ( string $path ) use ( $relative, $output ): bool {
 			$file = fn( string $base ): string => $base . DIRECTORY_SEPARATOR . 'index.php';
 
-			if ( file_exists( $file( $path ) ) ) {
+			if ( is_file( $file( $path ) ) ) {
 				return true;
+			}
+
+			if ( file_exists( $file( $path ) ) ) {
+				return false;
 			}
 
 			if ( ! copy( $file( __DIR__ ), $file( $path ) ) ) {
@@ -79,17 +92,23 @@ class IndexCommand extends Command {
 		);
 
 		$process = new Process(
-			array( 'git', 'ls-files', '--others', '--directory', '--ignored', '--exclude-standard' ),
+			array( 'git', 'ls-files', '-z', '--others', '--directory', '--ignored', '--exclude-standard' ),
 			$destination
 		);
 		$ignores = array();
 		$success = true;
 
-		if ( 0 === $process->run() ) {
+		try {
+			$exit_code = $process->run();
+		} catch ( \RuntimeException $error ) {
+			$exit_code = -1;
+		}
+
+		if ( 0 === $exit_code ) {
 			$ignores = array_filter(
 				array_map(
 					fn( string $file ): string => str_replace( array( '/', '\\' ), DIRECTORY_SEPARATOR, $file ),
-					explode( "\n", trim( $process->getOutput() ) )
+					explode( "\0", rtrim( $process->getOutput(), "\0" ) )
 				),
 				fn( string $file ): bool => substr( $file, -1 ) === DIRECTORY_SEPARATOR
 			);

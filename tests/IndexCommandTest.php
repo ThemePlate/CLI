@@ -43,6 +43,7 @@ class IndexCommandTest extends TestCase {
 		$tester = $this->executeCommand( $path );
 
 		$this->assertSame( Command::FAILURE, $tester->getStatusCode() );
+		$this->assertStringContainsString( 'Invalid path', $tester->getDisplay() );
 	}
 
 
@@ -95,6 +96,41 @@ class IndexCommandTest extends TestCase {
 
 			$tester->assertCommandIsSuccessful();
 			$this->assertFileDoesNotExist( $path . DIRECTORY_SEPARATOR . 'ignored' . DIRECTORY_SEPARATOR . 'index.php' );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	public function testExecuteRejectsIndexPhpDirectory(): void {
+		$path = $this->makePath();
+
+		mkdir( $path . DIRECTORY_SEPARATOR . 'index.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+
+		try {
+			$tester = $this->executeCommand( $path );
+
+			$this->assertSame( Command::FAILURE, $tester->getStatusCode() );
+			$this->assertDirectoryExists( $path . DIRECTORY_SEPARATOR . 'index.php' );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	public function testExecuteHonorsGitIgnoreForNonAsciiPath(): void {
+		$path    = $this->makePath();
+		$ignored = 'ignored-' . "\xc3\xa9";
+
+		mkdir( $path . DIRECTORY_SEPARATOR . $ignored, 0777, true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+		file_put_contents( $path . DIRECTORY_SEPARATOR . '.gitignore', $ignored . "/\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		( new Process( array( 'git', 'init' ), $path ) )->mustRun();
+
+		try {
+			$tester = $this->executeCommand( $path );
+
+			$tester->assertCommandIsSuccessful();
+			$this->assertFileDoesNotExist( $path . DIRECTORY_SEPARATOR . $ignored . DIRECTORY_SEPARATOR . 'index.php' );
 		} finally {
 			$this->removePath( $path );
 		}
