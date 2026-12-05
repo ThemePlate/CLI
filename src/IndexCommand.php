@@ -123,8 +123,8 @@ class IndexCommand extends Command {
 
 			array_unshift( $ignores, $destination . DIRECTORY_SEPARATOR . '.git' . DIRECTORY_SEPARATOR );
 
-			$toplevel = $git( array( 'rev-parse', '--show-toplevel' ), $destination );
-			$toplevel = null === $toplevel ? false : realpath( rtrim( $toplevel, "\r\n" ) );
+			$work_tree = rtrim( (string) $git( array( 'rev-parse', '--show-toplevel' ), $destination ), "\r\n" );
+			$toplevel  = '' === $work_tree ? false : realpath( $work_tree );
 
 			// Untracked top-level directories are local-only (docs, tool folders) even when the excludes hiding them are not visible here.
 			if ( false !== $toplevel ) {
