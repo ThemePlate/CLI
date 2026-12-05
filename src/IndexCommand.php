@@ -91,30 +91,62 @@ class IndexCommand extends Command {
 			RecursiveIteratorIterator::SELF_FIRST
 		);
 
-		$process = new Process(
-			array( 'git', 'ls-files', '-z', '--others', '--directory', '--ignored', '--exclude-standard' ),
-			$destination
+		$git = function ( array $arguments, string $cwd ): ?string {
+			$process = new Process( array_merge( array( 'git' ), $arguments ), $cwd );
+
+			try {
+				$exit_code = $process->run();
+			} catch ( \RuntimeException $error ) {
+				$exit_code = -1;
+			}
+
+			return 0 === $exit_code ? $process->getOutput() : null;
+		};
+
+		$directories = fn( string $output ): array => array_filter(
+			array_map(
+				fn( string $file ): string => str_replace( array( '/', '\\' ), DIRECTORY_SEPARATOR, $file ),
+				explode( "\0", rtrim( $output, "\0" ) )
+			),
+			fn( string $file ): bool => substr( $file, -1 ) === DIRECTORY_SEPARATOR
 		);
+
+		$ignored = $git( array( 'ls-files', '-z', '--others', '--directory', '--ignored', '--exclude-standard' ), $destination );
 		$ignores = array();
 		$success = true;
 
-		try {
-			$exit_code = $process->run();
-		} catch ( \RuntimeException $error ) {
-			$exit_code = -1;
-		}
-
-		if ( 0 === $exit_code ) {
-			$ignores = array_filter(
-				array_map(
-					fn( string $file ): string => str_replace( array( '/', '\\' ), DIRECTORY_SEPARATOR, $file ),
-					explode( "\0", rtrim( $process->getOutput(), "\0" ) )
-				),
-				fn( string $file ): bool => substr( $file, -1 ) === DIRECTORY_SEPARATOR
+		if ( null !== $ignored ) {
+			$ignores = array_map(
+				fn( string $ignore ): string => $destination . DIRECTORY_SEPARATOR . $ignore,
+				$directories( $ignored )
 			);
 
-			array_unshift( $ignores, '.git' . DIRECTORY_SEPARATOR );
+			array_unshift( $ignores, $destination . DIRECTORY_SEPARATOR . '.git' . DIRECTORY_SEPARATOR );
+
+			$toplevel = $git( array( 'rev-parse', '--show-toplevel' ), $destination );
+			$toplevel = null === $toplevel ? false : realpath( rtrim( $toplevel, "\r\n" ) );
+
+			// Untracked top-level directories are local-only (docs, tool folders) even when the excludes hiding them are not visible here.
+			if ( false !== $toplevel ) {
+				$untracked = $git( array( 'ls-files', '-z', '--others', '--directory', '--exclude-standard' ), $toplevel );
+
+				foreach ( $directories( (string) $untracked ) as $directory ) {
+					if ( false === strpos( substr( $directory, 0, -1 ), DIRECTORY_SEPARATOR ) ) {
+						$ignores[] = $toplevel . DIRECTORY_SEPARATOR . $directory;
+					}
+				}
+			}
 		}
+
+		$is_ignored = function ( string $directory ) use ( $ignores ): bool {
+			foreach ( $ignores as $ignore ) {
+				if ( 0 === strpos( $directory . DIRECTORY_SEPARATOR, $ignore ) ) {
+					return true;
+				}
+			}
+
+			return false;
+		};
 
 		foreach ( $files as $fileinfo ) {
 			if ( ! $fileinfo->isDir() ) {
@@ -128,13 +160,9 @@ class IndexCommand extends Command {
 			}
 
 			if ( array() !== $ignores ) {
-				foreach ( $ignores as $ignore ) {
-					if ( 0 === strpos( ltrim( $relative( $directory ), DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR, $ignore ) ) {
-						continue 2;
-					}
+				if ( ! $is_ignored( $directory ) ) {
+					$success = $maybe_add( $directory ) && $success;
 				}
-
-				$success = $maybe_add( $directory ) && $success;
 
 				continue;
 			}
@@ -154,7 +182,9 @@ class IndexCommand extends Command {
 			$success = $maybe_add( $directory ) && $success;
 		}
 
-		$success = $maybe_add( $destination ) && $success;
+		if ( ! $is_ignored( $destination ) ) {
+			$success = $maybe_add( $destination ) && $success;
+		}
 
 		return $success ? Command::SUCCESS : Command::FAILURE;
 

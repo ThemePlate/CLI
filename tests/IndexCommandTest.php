@@ -17,6 +17,150 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Process\Process;
 
 class IndexCommandTest extends TestCase {
+	private const GIT_ENV = array( 'GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'HOME', 'XDG_CONFIG_HOME' );
+
+	/** @var array<string, mixed> */
+	private array $env_backup = array();
+
+	private string $git_home = '';
+
+
+	protected function setUp(): void {
+		// Hide machine-level git config and excludes, as on CI or in a container with another HOME.
+		$this->git_home = $this->makePath( '-home' );
+
+		foreach ( self::GIT_ENV as $name ) {
+			if ( array_key_exists( $name, $_ENV ) ) {
+				$this->env_backup[ $name ] = $_ENV[ $name ];
+			}
+		}
+
+		$_ENV['GIT_CONFIG_COUNT']    = '0';
+		$_ENV['GIT_CONFIG_GLOBAL']   = $this->git_home . DIRECTORY_SEPARATOR . 'gitconfig';
+		$_ENV['GIT_CONFIG_NOSYSTEM'] = '1';
+		$_ENV['HOME']                = $this->git_home;
+		$_ENV['XDG_CONFIG_HOME']     = $this->git_home;
+	}
+
+
+	protected function tearDown(): void {
+		foreach ( self::GIT_ENV as $name ) {
+			unset( $_ENV[ $name ] );
+		}
+
+		$_ENV += $this->env_backup;
+
+		$this->removePath( $this->git_home );
+	}
+
+
+	public function testExecuteSkipsUntrackedTopLevelDirectory(): void {
+		$path = $this->makeGitPath( array( 'docs/adr', 'docs/research/notes' ) );
+
+		try {
+			$this->executeCommand( $path )->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertSame( array(), $this->findIndexFiles( $path . DIRECTORY_SEPARATOR . 'docs' ) );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	public function testExecuteSkipsUntrackedTopLevelDotDirectory(): void {
+		$path = $this->makeGitPath( array( '.claude/skills' ) );
+
+		try {
+			$this->executeCommand( $path )->assertCommandIsSuccessful();
+
+			$this->assertSame( array(), $this->findIndexFiles( $path . DIRECTORY_SEPARATOR . '.claude' ) );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	public function testExecuteSkipsStartPathInsideUntrackedTopLevelDirectory(): void {
+		$path = $this->makeGitPath( array( 'docs/adr' ) );
+
+		try {
+			$this->executeCommand( $path . DIRECTORY_SEPARATOR . 'docs' )->assertCommandIsSuccessful();
+
+			$this->assertSame( array(), $this->findIndexFiles( $path ) );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	/**
+	 * @dataProvider provideStartPathsAboveNestedUntracked
+	 */
+	public function testExecuteGuardsUntrackedDirectoryInsideTrackedDirectory( string $start ): void {
+		$path = $this->makeGitPath( array( 'dependencies/NewLib/src' ), array( 'dependencies/autoload.php' ) );
+		$lib  = $path . DIRECTORY_SEPARATOR . 'dependencies' . DIRECTORY_SEPARATOR . 'NewLib';
+
+		try {
+			$this->executeCommand( $path . $start )->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $lib . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertFileExists( $lib . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'index.php' );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	/**
+	 * @return array<string, string[]>
+	 */
+	public function provideStartPathsAboveNestedUntracked(): array {
+		return array(
+			'work-tree root'    => array( '' ),
+			'tracked directory' => array( DIRECTORY_SEPARATOR . 'dependencies' ),
+		);
+	}
+
+
+	public function testExecuteGuardsTrackedDirectoriesAndKeepsExistingGuards(): void {
+		$path  = $this->makeGitPath( array(), array( 'src/Plugin.php', 'assets/index.php' ) );
+		$guard = $path . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'index.php';
+
+		file_put_contents( $guard, '<?php // custom' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		try {
+			$this->executeCommand( $path )->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertStringEqualsFile( $guard, '<?php // custom' );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	public function testExecuteSkipsToolDirectoriesOutsideGit(): void {
+		$path = $this->makePath();
+
+		foreach ( array( '.cache/one', 'node_modules/pkg', 'vendor/pkg', 'src' ) as $directory ) {
+			mkdir( $path . DIRECTORY_SEPARATOR . $directory, 0777, true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+		}
+
+		try {
+			$this->executeCommand( $path )->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'index.php' );
+
+			foreach ( array( '.cache', 'node_modules', 'vendor' ) as $directory ) {
+				$this->assertSame( array(), $this->findIndexFiles( $path . DIRECTORY_SEPARATOR . $directory ) );
+			}
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
 	public function testExecute(): void {
 		$path = $this->makePath();
 
@@ -154,6 +298,59 @@ class IndexCommandTest extends TestCase {
 		mkdir( $path, 0777, true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
 
 		return $path;
+	}
+
+
+	/**
+	 * @param string[] $untracked Directories to create, relative to the repo.
+	 * @param string[] $tracked   Files to create and stage, relative to the repo.
+	 */
+	private function makeGitPath( array $untracked, array $tracked = array() ): string {
+		$path = $this->makePath();
+
+		( new Process( array( 'git', 'init' ), $path ) )->mustRun();
+
+		foreach ( $untracked as $directory ) {
+			mkdir( $path . DIRECTORY_SEPARATOR . $directory, 0777, true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+		}
+
+		foreach ( $tracked as $file ) {
+			$file = $path . DIRECTORY_SEPARATOR . $file;
+
+			if ( ! is_dir( dirname( $file ) ) ) {
+				mkdir( dirname( $file ), 0777, true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+			}
+
+			file_put_contents( $file, '' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		}
+
+		if ( array() !== $tracked ) {
+			( new Process( array_merge( array( 'git', 'add', '--' ), $tracked ), $path ) )->mustRun();
+		}
+
+		return $path;
+	}
+
+
+	/**
+	 * @return string[]
+	 */
+	private function findIndexFiles( string $path ): array {
+		$found = array();
+		$files = new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator(
+				$path,
+				RecursiveDirectoryIterator::SKIP_DOTS
+			)
+		);
+
+		foreach ( $files as $fileinfo ) {
+			if ( 'index.php' === $fileinfo->getFilename() ) {
+				$found[] = $fileinfo->getPathname();
+			}
+		}
+
+		return $found;
 	}
 
 
