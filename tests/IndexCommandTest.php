@@ -123,6 +123,119 @@ class IndexCommandTest extends TestCase {
 	}
 
 
+	/**
+	 * @dataProvider provideStartPathsForExportIgnored
+	 */
+	public function testExecuteSkipsExportIgnoredDirectory( string $start ): void {
+		$path = $this->makeGitPath( array(), array( '.github/workflows/checks.yml', 'src/Plugin.php' ), "/.github export-ignore\n" );
+
+		try {
+			$this->executeCommand( $path . $start )->assertCommandIsSuccessful();
+
+			$this->assertSame( array(), $this->findIndexFiles( $path . DIRECTORY_SEPARATOR . '.github' ) );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	/**
+	 * @return array<string, string[]>
+	 */
+	public function provideStartPathsForExportIgnored(): array {
+		return array(
+			'work-tree root'        => array( '' ),
+			'export-ignored folder' => array( DIRECTORY_SEPARATOR . '.github' ),
+			'inside export-ignored' => array( DIRECTORY_SEPARATOR . '.github' . DIRECTORY_SEPARATOR . 'workflows' ),
+		);
+	}
+
+
+	public function testExecuteSkipsExportIgnoredDirectoryWithoutPathArgument(): void {
+		$path = $this->makeGitPath( array(), array( '.github/workflows/checks.yml', 'src/Plugin.php' ), "/.github export-ignore\n" );
+		$cwd  = getcwd();
+
+		$this->assertNotFalse( $cwd );
+		chdir( $path );
+
+		try {
+			$tester = new CommandTester( new IndexCommand() );
+
+			$tester->execute( array() );
+			$tester->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertSame( array(), $this->findIndexFiles( $path . DIRECTORY_SEPARATOR . '.github' ) );
+		} finally {
+			chdir( $cwd );
+			$this->removePath( $path );
+		}
+	}
+
+
+	public function testExecuteSkipsExportIgnoredNonDotDirectoryAndItsSubtree(): void {
+		$path = $this->makeGitPath( array(), array( 'tools/sub/run.sh', 'src/Plugin.php' ), "tools export-ignore\n" );
+
+		try {
+			$this->executeCommand( $path )->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertSame( array(), $this->findIndexFiles( $path . DIRECTORY_SEPARATOR . 'tools' ) );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	public function testExecuteHonorsNestedExportIgnoreAndKeepsExistingGuard(): void {
+		$path  = $this->makeGitPath( array(), array( 'lib/.gitattributes', 'lib/build/assets/out.txt', 'lib/build/index.php' ) );
+		$lib   = $path . DIRECTORY_SEPARATOR . 'lib';
+		$guard = $lib . DIRECTORY_SEPARATOR . 'build' . DIRECTORY_SEPARATOR . 'index.php';
+
+		file_put_contents( $lib . DIRECTORY_SEPARATOR . '.gitattributes', "build export-ignore\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		file_put_contents( $guard, '<?php // custom' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		try {
+			$this->executeCommand( $lib )->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $lib . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertSame( array( $guard ), $this->findIndexFiles( $lib . DIRECTORY_SEPARATOR . 'build' ) );
+			$this->assertStringEqualsFile( $guard, '<?php // custom' );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	public function testExecuteGuardsTrackedDirectoriesWithoutExportIgnore(): void {
+		$path = $this->makeGitPath( array(), array( '.github/workflows/checks.yml', 'assets/dist/.vite/manifest.json', 'tools/run.sh' ), "tools export-ignore\n" );
+
+		try {
+			$this->executeCommand( $path )->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . '.github' . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . '.github' . DIRECTORY_SEPARATOR . 'workflows' . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . '.vite' . DIRECTORY_SEPARATOR . 'index.php' );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
+	public function testExecuteGuardsShippedDirectoriesBesideExportIgnored(): void {
+		$path = $this->makeGitPath( array(), array( '.github/workflows/checks.yml', 'src/Plugin.php' ), "/.github export-ignore\n" );
+
+		try {
+			$this->executeCommand( $path )->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertFileExists( $path . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'index.php' );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
 	public function testExecuteGuardsTrackedDirectoriesAndKeepsExistingGuards(): void {
 		$path  = $this->makeGitPath( array(), array( 'src/Plugin.php', 'assets/index.php' ) );
 		$guard = $path . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'index.php';
@@ -303,12 +416,17 @@ class IndexCommandTest extends TestCase {
 
 	/**
 	 * @param string[] $untracked Directories to create, relative to the repo.
-	 * @param string[] $tracked   Files to create and stage, relative to the repo.
+	 * @param string[] $tracked    Files to create and stage, relative to the repo.
+	 * @param string   $attributes Contents of the repo's .gitattributes, if any.
 	 */
-	private function makeGitPath( array $untracked, array $tracked = array() ): string {
+	private function makeGitPath( array $untracked, array $tracked = array(), string $attributes = '' ): string {
 		$path = $this->makePath();
 
 		( new Process( array( 'git', 'init' ), $path ) )->mustRun();
+
+		if ( '' !== $attributes ) {
+			file_put_contents( $path . DIRECTORY_SEPARATOR . '.gitattributes', $attributes ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		}
 
 		foreach ( $untracked as $directory ) {
 			mkdir( $path . DIRECTORY_SEPARATOR . $directory, 0777, true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
