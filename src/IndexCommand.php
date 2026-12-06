@@ -91,8 +91,8 @@ class IndexCommand extends Command {
 			RecursiveIteratorIterator::SELF_FIRST
 		);
 
-		$git = function ( array $arguments, string $cwd ): ?string {
-			$process = new Process( array_merge( array( 'git' ), $arguments ), $cwd );
+		$git = function ( array $arguments, string $cwd, ?string $input = null ): ?string {
+			$process = new Process( array_merge( array( 'git' ), $arguments ), $cwd, null, $input );
 
 			try {
 				$exit_code = $process->run();
@@ -112,8 +112,19 @@ class IndexCommand extends Command {
 		);
 
 		$ignored = $git( array( 'ls-files', '-z', '--others', '--directory', '--ignored', '--exclude-standard' ), $destination );
+		/** @var string[] $ignores */
 		$ignores = array();
 		$success = true;
+
+		$is_ignored = function ( string $directory ) use ( &$ignores ): bool {
+			foreach ( $ignores as $ignore ) {
+				if ( 0 === strpos( $directory . DIRECTORY_SEPARATOR, $ignore ) ) {
+					return true;
+				}
+			}
+
+			return false;
+		};
 
 		if ( null !== $ignored ) {
 			$ignores = array_map(
@@ -135,18 +146,10 @@ class IndexCommand extends Command {
 						$ignores[] = $toplevel . DIRECTORY_SEPARATOR . $directory;
 					}
 				}
+
+				$ignores = array_merge( $ignores, $this->export_ignored( $toplevel, $destination, $files, $is_ignored, $git ) );
 			}
 		}
-
-		$is_ignored = function ( string $directory ) use ( $ignores ): bool {
-			foreach ( $ignores as $ignore ) {
-				if ( 0 === strpos( $directory . DIRECTORY_SEPARATOR, $ignore ) ) {
-					return true;
-				}
-			}
-
-			return false;
-		};
 
 		foreach ( $files as $fileinfo ) {
 			if ( ! $fileinfo->isDir() ) {
@@ -187,6 +190,59 @@ class IndexCommand extends Command {
 		}
 
 		return $success ? Command::SUCCESS : Command::FAILURE;
+
+	}
+
+
+	/**
+	 * Folders git marks export-ignore never ship, but the attribute is set only on the path its pattern matches,
+	 * so each one is returned as a prefix that covers its whole subtree.
+	 *
+	 * @param iterable<\SplFileInfo>                         $files      Entries under the start path.
+	 * @param callable(string): bool                         $is_ignored Whether a folder is already skipped.
+	 * @param callable(string[], string, ?string): ?string   $git        Runs git, returning its output or null on failure.
+	 *
+	 * @return string[]
+	 */
+	private function export_ignored( string $toplevel, string $destination, iterable $files, callable $is_ignored, callable $git ): array {
+
+		$prefix     = $toplevel . DIRECTORY_SEPARATOR;
+		$candidates = array();
+
+		$directory = $destination;
+
+		while ( 0 === strpos( $directory, $prefix ) ) {
+			$candidates[] = $directory;
+			$directory    = dirname( $directory );
+		}
+
+		foreach ( $files as $fileinfo ) {
+			$directory = $fileinfo->isDir() ? $fileinfo->getRealPath() : false;
+
+			if ( false !== $directory && 0 === strpos( $directory, $prefix ) && ! $is_ignored( $directory ) ) {
+				$candidates[] = $directory;
+			}
+		}
+
+		if ( array() === $candidates ) {
+			return array();
+		}
+
+		$paths = array_map(
+			fn( string $directory ): string => str_replace( DIRECTORY_SEPARATOR, '/', substr( $directory, strlen( $prefix ) ) ),
+			$candidates
+		);
+
+		$output  = $git( array( 'check-attr', '-z', '--stdin', 'export-ignore' ), $toplevel, implode( "\0", $paths ) . "\0" );
+		$exports = array();
+
+		foreach ( array_chunk( explode( "\0", (string) $output ), 3 ) as $fields ) {
+			if ( 3 === count( $fields ) && 'set' === $fields[2] ) {
+				$exports[] = $prefix . str_replace( '/', DIRECTORY_SEPARATOR, $fields[0] ) . DIRECTORY_SEPARATOR;
+			}
+		}
+
+		return $exports;
 
 	}
 
