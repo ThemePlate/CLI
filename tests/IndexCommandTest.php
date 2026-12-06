@@ -187,6 +187,26 @@ class IndexCommandTest extends TestCase {
 	}
 
 
+	public function testExecuteHonorsNestedExportIgnoreAndKeepsExistingGuard(): void {
+		$path  = $this->makeGitPath( array(), array( 'lib/.gitattributes', 'lib/build/assets/out.txt', 'lib/build/index.php' ) );
+		$lib   = $path . DIRECTORY_SEPARATOR . 'lib';
+		$guard = $lib . DIRECTORY_SEPARATOR . 'build' . DIRECTORY_SEPARATOR . 'index.php';
+
+		file_put_contents( $lib . DIRECTORY_SEPARATOR . '.gitattributes', "build export-ignore\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		file_put_contents( $guard, '<?php // custom' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		try {
+			$this->executeCommand( $lib )->assertCommandIsSuccessful();
+
+			$this->assertFileExists( $lib . DIRECTORY_SEPARATOR . 'index.php' );
+			$this->assertSame( array( $guard ), $this->findIndexFiles( $lib . DIRECTORY_SEPARATOR . 'build' ) );
+			$this->assertStringEqualsFile( $guard, '<?php // custom' );
+		} finally {
+			$this->removePath( $path );
+		}
+	}
+
+
 	public function testExecuteGuardsTrackedDirectoriesWithoutExportIgnore(): void {
 		$path = $this->makeGitPath( array(), array( '.github/workflows/checks.yml', 'assets/dist/.vite/manifest.json', 'tools/run.sh' ), "tools export-ignore\n" );
 

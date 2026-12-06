@@ -233,10 +233,10 @@ class IndexCommand extends Command {
 			$candidates
 		);
 
-		$output  = $git( array( 'check-attr', '-z', '--stdin', 'export-ignore' ), $toplevel, implode( "\0", $paths ) . "\0" );
-		$exports = array();
+		$attributes = $git( array( 'check-attr', '-z', '--stdin', 'export-ignore' ), $toplevel, implode( "\0", $paths ) . "\0" );
+		$exports    = array();
 
-		foreach ( array_chunk( explode( "\0", (string) $output ), 3 ) as $fields ) {
+		foreach ( array_chunk( explode( "\0", (string) $attributes ), 3 ) as $fields ) {
 			if ( 3 === count( $fields ) && 'set' === $fields[2] ) {
 				$exports[] = $prefix . str_replace( '/', DIRECTORY_SEPARATOR, $fields[0] ) . DIRECTORY_SEPARATOR;
 			}
