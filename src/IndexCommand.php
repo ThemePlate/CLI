@@ -98,7 +98,7 @@ class IndexCommand extends Command {
 
 			try {
 				$exit_code = $process->run();
-			} catch ( \RuntimeException $error ) {
+			} catch ( \RuntimeException ) {
 				$exit_code = -1;
 			}
 
@@ -120,7 +120,7 @@ class IndexCommand extends Command {
 
 		$is_ignored = function ( string $directory ) use ( &$ignores ): bool {
 			foreach ( $ignores as $ignore ) {
-				if ( 0 === strpos( $directory . DIRECTORY_SEPARATOR, $ignore ) ) {
+				if ( str_starts_with( $directory . DIRECTORY_SEPARATOR, $ignore ) ) {
 					return true;
 				}
 			}
@@ -144,7 +144,7 @@ class IndexCommand extends Command {
 				$untracked = $git( array( 'ls-files', '-z', '--others', '--directory', '--exclude-standard' ), $toplevel );
 
 				foreach ( $directories( (string) $untracked ) as $directory ) {
-					if ( false === strpos( substr( $directory, 0, -1 ), DIRECTORY_SEPARATOR ) ) {
+					if ( ! str_contains( substr( $directory, 0, -1 ), DIRECTORY_SEPARATOR ) ) {
 						$ignores[] = $toplevel . DIRECTORY_SEPARATOR . $directory;
 					}
 				}
@@ -172,15 +172,15 @@ class IndexCommand extends Command {
 				continue;
 			}
 
-			if ( false !== strpos( $relative( $directory ), DIRECTORY_SEPARATOR . '.' ) ) {
+			if ( str_contains( $relative( $directory ), DIRECTORY_SEPARATOR . '.' ) ) {
 				continue;
 			}
 
-			if ( false !== strpos( $relative( $directory ), DIRECTORY_SEPARATOR . 'node_modules' ) ) {
+			if ( str_contains( $relative( $directory ), DIRECTORY_SEPARATOR . 'node_modules' ) ) {
 				continue;
 			}
 
-			if ( false !== strpos( $relative( $directory ), DIRECTORY_SEPARATOR . 'vendor' ) ) {
+			if ( str_contains( $relative( $directory ), DIRECTORY_SEPARATOR . 'vendor' ) ) {
 				continue;
 			}
 
@@ -213,7 +213,7 @@ class IndexCommand extends Command {
 
 		$directory = $destination;
 
-		while ( 0 === strpos( $directory, $prefix ) ) {
+		while ( str_starts_with( $directory, $prefix ) ) {
 			$candidates[] = $directory;
 			$directory    = dirname( $directory );
 		}
@@ -221,7 +221,7 @@ class IndexCommand extends Command {
 		foreach ( $files as $fileinfo ) {
 			$directory = $fileinfo->isDir() ? $fileinfo->getRealPath() : false;
 
-			if ( false !== $directory && 0 === strpos( $directory, $prefix ) && ! $is_ignored( $directory ) ) {
+			if ( false !== $directory && str_starts_with( $directory, $prefix ) && ! $is_ignored( $directory ) ) {
 				$candidates[] = $directory;
 			}
 		}

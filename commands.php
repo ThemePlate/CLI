@@ -33,7 +33,7 @@ foreach ( $files as $file ) {
 
 	try {
 		CommandRegistry::add( $class );
-	} catch ( \InvalidArgumentException $error ) {
+	} catch ( \InvalidArgumentException ) {
 		continue;
 	}
 }
