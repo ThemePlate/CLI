@@ -31,12 +31,17 @@
 		"test:integration": "php ./bin/themeplate test --type integration"
 	},
 	"require": {
-		"php": "^7.4|^8.2",
-		"symfony/console": "^5.4|^7.0",
-		"symfony/process": "^5.4|^7.0"
+		"php": "^8.2",
+		"symfony/console": "^7.0",
+		"symfony/process": "^7.0"
 	},
 	"require-dev": {
-		"themeplate/tester": "^2.0"
+		"themeplate/tester": "^3"
+	},
+	"extra": {
+		"branch-alias": {
+			"dev-main": "3.x-dev"
+		}
 	},
 	"autoload": {
 		"psr-4": {

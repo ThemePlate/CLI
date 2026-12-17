@@ -2,6 +2,8 @@
 
 > The base for every commands a package might have
 
+Upgrading from 1.x? See [UPGRADE.md](UPGRADE.md).
+
 ## Usage
 
 ### List Commands
