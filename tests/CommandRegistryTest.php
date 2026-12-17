@@ -7,6 +7,7 @@
 namespace Tests;
 
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use ThemePlate\CLI\CommandRegistry;
 use ThemePlate\CLI\IndexCommand;
@@ -49,18 +50,15 @@ class CommandRegistryTest extends TestCase {
 
 
 	public function testAddRejectsRequiredConstructors(): void {
-		// phpcs:disable WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase, Generic.CodeAnalysis.UselessOverridingMethod.Found
-		$command = new class( 'required' ) extends \Symfony\Component\Console\Command\Command {
-			/** @var string */
-			protected static $defaultName = 'required';
-
+		// phpcs:disable Generic.CodeAnalysis.UselessOverridingMethod.Found
+		$command = new #[AsCommand( name: 'required' )] class( 'required' ) extends \Symfony\Component\Console\Command\Command {
 			public function __construct( string $name ) {
 
 				parent::__construct( $name );
 
 			}
 		};
-		// phpcs:enable WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase, Generic.CodeAnalysis.UselessOverridingMethod.Found
+		// phpcs:enable Generic.CodeAnalysis.UselessOverridingMethod.Found
 		$this->expectException( \InvalidArgumentException::class );
 
 		CommandRegistry::add( get_class( $command ) );
