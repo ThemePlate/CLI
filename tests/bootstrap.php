@@ -6,6 +6,8 @@
  * @since   0.1.0
  */
 
+declare(strict_types=1);
+
 $_test_suite = array_search( '--testsuite', $GLOBALS['argv'], true );
 
 if ( false === $_test_suite || ! in_array( strtolower( $GLOBALS['argv'][ (int) $_test_suite + 1 ] ), array( 'default', 'integration' ), true ) ) {
