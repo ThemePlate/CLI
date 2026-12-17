@@ -38,11 +38,6 @@
 	"require-dev": {
 		"themeplate/tester": "^2.0"
 	},
-	"extra": {
-		"branch-alias": {
-			"dev-main": "1.x-dev"
-		}
-	},
 	"autoload": {
 		"psr-4": {
 			"ThemePlate\\CLI\\": "src"
