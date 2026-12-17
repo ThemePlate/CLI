@@ -63,7 +63,7 @@ class CommandRegistryTest extends TestCase {
 		// phpcs:enable Generic.CodeAnalysis.UselessOverridingMethod.Found
 		$this->expectException( \InvalidArgumentException::class );
 
-		CommandRegistry::add( get_class( $command ) );
+		CommandRegistry::add( $command::class );
 	}
 
 

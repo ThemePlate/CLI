@@ -16,7 +16,7 @@ class CommandFactoryTest extends TestCase {
 	public function testConstructAndInvoke(): void {
 		try {
 			$factory = new CommandFactory( IndexCommand::class );
-		} catch ( \TypeError $error ) {
+		} catch ( \TypeError ) {
 			$factory = null;
 		}
 
