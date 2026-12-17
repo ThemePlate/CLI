@@ -51,6 +51,7 @@ class CommandRegistryTest extends TestCase {
 	public function testAddRejectsRequiredConstructors(): void {
 		// phpcs:disable WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase, Generic.CodeAnalysis.UselessOverridingMethod.Found
 		$command = new class( 'required' ) extends \Symfony\Component\Console\Command\Command {
+			/** @var string */
 			protected static $defaultName = 'required';
 
 			public function __construct( string $name ) {
